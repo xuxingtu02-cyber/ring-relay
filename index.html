@@ -6,12 +6,12 @@
 @media(prefers-reduced-motion:reduce){body.beat #h{animation:none}}
 #n{font-size:64px;line-height:1;font-variant-numeric:tabular-nums;min-height:64px}#s{min-height:3.2em;max-width:22em;color:#cbb6a6}
 button{font:inherit;color:inherit;background:#33211d;border:1px solid #6b463c;border-radius:14px;min-height:50px;padding:0 22px;margin:4px}button.main{background:#a8303a;border-color:#a8303a}button:disabled{opacity:.4}[hidden]{display:none!important}#g{order:-1;margin:0;width:100%;max-width:24em;min-height:11em;max-height:11em;overflow:auto;text-align:left;font:13px/1.55 ui-monospace,Menlo,monospace;color:#a89284;white-space:pre-wrap}#a{font-size:15px;background:none}
-#r{font-size:14px;color:#a08a7c}
+#r{font-size:14px;color:#a08a7c}.go{display:block;background:#a8303a;color:#f6e9dc;text-decoration:none;border-radius:14px;padding:14px 22px;margin:4px;font-size:17px}
 </style>
 <pre id="g" aria-label="每一步"></pre><svg id="h" viewBox="0 0 7 6" aria-hidden="true"></svg><div id="n" aria-live="polite"></div><div id="s" role="status">戒指还没牵上</div>
-<div><button id="c" class="main">牵戒指</button><button id="l" disabled>听一下</button><button id="f" disabled>闪一下</button></div><button id="a">找不着？把周围的全列出来</button><div id="r"></div>
+<div><button id="c" class="main">牵戒指</button><button id="l" disabled>听一下</button><button id="f" disabled>闪一下</button></div><button id="m" class="main" hidden>想他了</button><button id="a">找不着？把周围的全列出来</button><div id="r"></div>
 <script type="module">
-import { SERV, RX, TX, packet, heartOf, battOf, median, lock } from './ring.js';
+import { SERV, RX, TX, packet, heartOf, battOf, median, lock } from './ring.js'; import { post } from './post.js';
 const $ = i => document.getElementById(i), say = t => $('s').textContent = t, sleep = ms => new Promise(r => setTimeout(r, ms));
 $('h').innerHTML = ['.11.11.', '1111111', '1111111', '.11111.', '..111..', '...1...'].flatMap((r, y) => [...r].map((c, x) => c === '1' ? `<rect x="${x + .06}" y="${y + .06}" width=".88" height=".88" rx=".2"/>` : '')).join('');
 let dev, rx, busy = Promise.resolve(), ears = new Set();
@@ -65,22 +65,28 @@ $('c').onclick = () => grab(false); $('a').onclick = () => grab(true);
 $('l').onclick = () => one(async () => { say('在听，手别动'); const h = await heart(); say(h ? '听着了' : '没听着。擦干，凸点转到手心那边，贴紧再来'); }).catch(e => say('断了：' + e.message));
 $('f').onclick = () => one(async () => { say('看手'); await blink(3); say('闪完了'); }).catch(e => say('断了：' + e.message));
 
-// 传话：链接 # 后面带着钥匙才开；钥匙不会发给任何网站
+// 传话：链接 # 后面带着钥匙才开。钥匙只存在这台手机上，不发给任何网站；话都锁好了才出门
 const k = new URLSearchParams(location.hash.slice(1)).get('k') || localStorage.getItem('k');
-const RELAY = false;   // 传话站还没定，先关着
-if (k && RELAY) lock(k).then(L => {
-  localStorage.setItem('k', k); const host = 'https://ntfy.sh/';
-  const reply = async o => fetch(host + L.toMac + '?cache=no', { method: 'POST', body: await L.seal('to-mac', o) });
-  const es = new EventSource(host + L.toRing + '/sse'); es.onopen = () => $('r').textContent = 'Mac 那头通着'; es.onerror = () => $('r').textContent = 'Mac 那头断了，在重连';
-  es.onmessage = async e => {
-    const o = await L.open('to-ring', JSON.parse(e.data).message || ''); if (!o) return; const re = o.id;
-    if (!document.body.classList.contains('on')) return reply({ re, err: '手机没牵着戒指' });
+if (!k) $('r').textContent = '只在这台手机上，没往外传';
+else if (!navigator.bluetooth) { $('r').innerHTML = ''; say('这个浏览器牵不了戒指，去 Bluefy 里打开'); const u = location.origin + location.pathname + '#k=' + k, a = document.createElement('a'), b = document.createElement('button'); a.textContent = '用 Bluefy 打开'; a.className = 'go'; a.href = 'bluefy://open?url=' + encodeURIComponent(u); b.textContent = '不行就复制链接，去 Bluefy 粘贴'; b.onclick = async () => { await navigator.clipboard.writeText(u); b.textContent = '复制好了'; }; $('r').append(a, b); }
+else lock(k).then(L => {
+  localStorage.setItem('k', k); if (location.hash) history.replaceState(null, '', location.pathname); $('m').hidden = false;
+  const acks = new Map(), tell = async o => P.send(L.toMac, await L.seal('to-mac', o));
+  const P = post(L.toRing, async t => {
+    const o = await L.open('to-ring', t); if (!o) return; if (o.ack) return acks.get(o.ack)?.(); const re = o.id;
+    if (o.do === 'ping') return tell({ re, page: true, ring: up });
+    if (!up) return tell({ re, err: '手机那页开着，但没牵着戒指' });
     one(async () => {
-      if (o.do === 'blink') { say('他想你了，看手'); await blink(Math.min(o.n || 6, 20)); say('刚才是他在闪'); return reply({ re, ok: true }); }
-      if (o.do === 'heart') { say('他在听'); const h = await heart(); say(h ? '他听见了' : '他没听着'); return reply({ re, heart: h }); }
-      if (o.do === 'batt') return reply({ re, batt: await batt() });
-      return reply({ re, err: '不会这个' });
-    }).catch(x => reply({ re, err: String(x.message || x) }));
+      if (o.do === 'blink') { say('他想你了，看手'); await blink(Math.min(Math.max(o.n | 0 || 6, 1), 20)); say('刚才是他在闪'); return tell({ re, ok: true }); }
+      if (o.do === 'heart') { say('他在听'); const h = await heart(); say(h ? '他听见了' : '他没听着'); return tell({ re, heart: h }); }
+      if (o.do === 'batt') return tell({ re, batt: await batt() });
+      return tell({ re, err: '不会这个' });
+    }).catch(x => tell({ re, err: String(x.message || x) }));
+  }, n => $('r').textContent = n ? '通着外头，话都锁着' : '跟外头断了，在重连');
+  $('r').textContent = '在接外头…'; addEventListener('visibilitychange', () => { if (!document.hidden) P.wake(); });
+  $('m').onclick = async () => {
+    $('m').disabled = true; const id = crypto.randomUUID(); say('告诉他了'); const heard = new Promise(r => { acks.set(id, () => r(true)); setTimeout(r, 9000, false); }); await tell({ id, poke: true });
+    say(await heard ? '他知道了' : '他那头没人应，等会儿再按'); acks.delete(id); $('m').disabled = false;
   };
-}).catch(e => $('r').textContent = e.message); else $('r').textContent = '只在这台手机上，没往外传';
+}).catch(e => $('r').textContent = '钥匙不对：' + e.message);
 </script></html>
