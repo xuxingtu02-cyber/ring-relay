@@ -1,0 +1,62 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>戒指</title>
+<style>
+*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:#15100f;color:#f6e9dc;font:17px/1.6 -apple-system,"PingFang SC",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:22px;padding:max(24px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));text-align:center}
+#h{width:150px;height:130px}#h rect{fill:#3a2320}body.on #h rect{fill:#e0303c}body.beat #h{animation:b var(--t,850ms) infinite}
+@keyframes b{0%,30%,100%{transform:scale(.92)}10%{transform:scale(1.08)}20%{transform:scale(.98)}26%{transform:scale(1.04)}}
+@media(prefers-reduced-motion:reduce){body.beat #h{animation:none}}
+#n{font-size:64px;line-height:1;font-variant-numeric:tabular-nums;min-height:64px}#s{min-height:3.2em;max-width:22em;color:#cbb6a6}
+button{font:inherit;color:inherit;background:#33211d;border:1px solid #6b463c;border-radius:14px;min-height:50px;padding:0 22px;margin:4px}button.main{background:#a8303a;border-color:#a8303a}button:disabled{opacity:.4}
+#r{font-size:14px;color:#a08a7c}
+</style>
+<svg id="h" viewBox="0 0 7 6" aria-hidden="true"></svg><div id="n" aria-live="polite"></div><div id="s" role="status">戒指还没牵上</div>
+<div><button id="c" class="main">牵戒指</button><button id="l" disabled>听一下</button><button id="f" disabled>闪一下</button></div><div id="r"></div>
+<script type="module">
+import { SERV, RX, TX, packet, heartOf, battOf, median, lock } from './ring.js';
+const $ = i => document.getElementById(i), say = t => $('s').textContent = t, sleep = ms => new Promise(r => setTimeout(r, ms));
+$('h').innerHTML = ['.11.11.', '1111111', '1111111', '.11111.', '..111..', '...1...'].flatMap((r, y) => [...r].map((c, x) => c === '1' ? `<rect x="${x + .06}" y="${y + .06}" width=".88" height=".88" rx=".2"/>` : '')).join('');
+let dev, rx, busy = Promise.resolve(), ears = new Set();
+const one = f => busy = busy.then(f, f);   // 一件一件来，别两句话撞在一起
+const send = async n => rx.writeValueWithoutResponse ? rx.writeValueWithoutResponse(packet(n)) : rx.writeValue(packet(n));
+function until(pick, ms) { return new Promise(r => { const f = p => { const v = pick(p); if (v != null) { ears.delete(f); clearTimeout(t); r(v); } }, t = setTimeout(() => { ears.delete(f); r(null); }, ms); ears.add(f); }); }
+const link = on => { document.body.classList.toggle('on', on); $('l').disabled = $('f').disabled = !on; $('c').textContent = on ? '牵着呢' : '牵戒指'; $('c').disabled = on; if (!on) document.body.classList.remove('beat'); };
+async function hold() {
+  const s = await (await dev.gatt.connect()).getPrimaryService(SERV); rx = await s.getCharacteristic(RX); const tx = await s.getCharacteristic(TX);
+  tx.oncharacteristicvaluechanged = e => { const v = e.target.value, p = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); [...ears].forEach(f => f(p)); };
+  await tx.startNotifications(); link(true);
+}
+async function batt() { const w = until(battOf, 5000); await send('batt'); return w; }
+async function blink(n = 6) { for (let i = 0; i < n; i++) { await send('blink'); await sleep(3000); } return true; }
+async function heart(sec = 40, want = 8) {
+  const v = [], f = p => { const h = heartOf(p); if (h) v.push(h); }, end = Date.now() + sec * 1000; ears.add(f); await send('start');
+  try { while (v.length < want && Date.now() < end) { const n = await until(p => p[0] === 0x69 ? 1 : null, 4000); if (!n) await send('more'); } } finally { ears.delete(f); await send('stop'); }
+  if (!v.length) return null; const m = median(v); $('n').textContent = m; document.body.style.setProperty('--t', 60000 / m + 'ms'); document.body.classList.add('beat'); return { bpm: m, all: v };
+}
+$('c').onclick = async () => {
+  if (!navigator.bluetooth) return say('这个浏览器不会蓝牙，要用 Bluefy 打开');
+  try {
+    say('找戒指…'); dev = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'R08' }], optionalServices: [SERV] });
+    dev.addEventListener('gattserverdisconnected', async () => { link(false); say('戒指松手了，正在重新牵'); for (let i = 0; i < 20; i++) { try { await hold(); return say('又牵上了'); } catch { await sleep(3000); } } say('牵不回来，点一下「牵戒指」'); });
+    await hold(); const b = await one(batt); say(b ? `牵上了，电量 ${b.pct}%` : '牵上了'); try { await navigator.wakeLock?.request('screen'); } catch {}
+  } catch (e) { link(false); say('没牵上：' + (e.message || e)); }
+};
+$('l').onclick = () => one(async () => { say('在听，手别动'); const h = await heart(); say(h ? '听着了' : '没听着。擦干，凸点转到手心那边，贴紧再来'); }).catch(e => say('断了：' + e.message));
+$('f').onclick = () => one(async () => { say('看手'); await blink(3); say('闪完了'); }).catch(e => say('断了：' + e.message));
+
+// 传话：链接 # 后面带着钥匙才开；钥匙不会发给任何网站
+const k = new URLSearchParams(location.hash.slice(1)).get('k') || localStorage.getItem('k');
+if (k) lock(k).then(L => {
+  localStorage.setItem('k', k); const host = 'https://ntfy.sh/';
+  const reply = async o => fetch(host + L.toMac, { method: 'POST', headers: { Cache: 'no' }, body: await L.seal('to-mac', o) });
+  const es = new EventSource(host + L.toRing + '/sse'); es.onopen = () => $('r').textContent = 'Mac 那头通着'; es.onerror = () => $('r').textContent = 'Mac 那头断了，在重连';
+  es.onmessage = async e => {
+    const o = await L.open('to-ring', JSON.parse(e.data).message || ''); if (!o) return; const re = o.id;
+    if (!document.body.classList.contains('on')) return reply({ re, err: '手机没牵着戒指' });
+    one(async () => {
+      if (o.do === 'blink') { say('他想你了，看手'); await blink(Math.min(o.n || 6, 20)); say('刚才是他在闪'); return reply({ re, ok: true }); }
+      if (o.do === 'heart') { say('他在听'); const h = await heart(); say(h ? '他听见了' : '他没听着'); return reply({ re, heart: h }); }
+      if (o.do === 'batt') return reply({ re, batt: await batt() });
+      return reply({ re, err: '不会这个' });
+    }).catch(x => reply({ re, err: String(x.message || x) }));
+  };
+}).catch(e => $('r').textContent = e.message); else $('r').textContent = '只在这台手机上，没往外传';
+</script></html>

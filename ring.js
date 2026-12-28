@@ -1,0 +1,34 @@
+// 戒指的话和传话的锁。手机网页、Mac 那头、测试都用这一份。
+export const SERV = '6e40fff0-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
+const CMDS = { batt: [0x03], blink: [0x10], start: [0x69, 1, 1], more: [0x69, 1, 3], stop: [0x6a, 1, 0, 0] };   // 只有这几句，别的不会说
+export function packet(name) {
+  if (!Object.hasOwn(CMDS, name)) throw new Error('不会说这句: ' + name);
+  const p = new Uint8Array(16); p.set(CMDS[name]); p[15] = p.slice(0, 15).reduce((a, b) => a + b, 0) & 255; return p;
+}
+export const good = p => p.length === 16 && p[15] === (p.slice(0, 15).reduce((a, b) => a + b, 0) & 255);
+export const heartOf = p => good(p) && p[0] === 0x69 && p[1] === 1 && p[2] === 0 && p[3] >= 30 && p[3] <= 220 ? p[3] : null;
+export const battOf = p => good(p) && p[0] === 0x03 ? { pct: p[1], charging: !!p[2] } : null;
+export const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; return Math.round((s[(n - 1) >> 1] + s[n >> 1]) / 2); };
+
+const te = new TextEncoder(), td = new TextDecoder();
+export const b64 = u => btoa(String.fromCharCode(...u)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+export const unb64 = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
+export async function lock(keyText) {
+  const raw = unb64(keyText); if (raw.length !== 32) throw new Error('钥匙不对');
+  const key = await crypto.subtle.importKey('raw', raw, 'AES-GCM', false, ['encrypt', 'decrypt']);
+  const topic = async way => 'r' + b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new Uint8Array([...raw, ...te.encode(way)])))).replace(/[-_]/g, 'x').slice(0, 40);
+  const seen = new Set();
+  return {
+    toRing: await topic('to-ring'), toMac: await topic('to-mac'),
+    async seal(way, obj) {   // way 也锁进去：发去戒指的话不能原样丢回来当回话
+      const iv = crypto.getRandomValues(new Uint8Array(12)), body = te.encode(JSON.stringify({ id: b64(crypto.getRandomValues(new Uint8Array(9))), ...obj, at: Date.now() }));
+      const c = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: te.encode(way) }, key, body)); return b64(new Uint8Array([...iv, ...c]));
+    },
+    async open(way, text, maxAge = 60000) {   // 打不开、太旧、见过的，都是 null
+      try {
+        const u = unb64(text), o = JSON.parse(td.decode(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u.slice(0, 12), additionalData: te.encode(way) }, key, u.slice(12))));
+        if (Math.abs(Date.now() - o.at) > maxAge || seen.has(o.id)) return null; seen.add(o.id); return o;
+      } catch { return null; }
+    },
+  };
+}
