@@ -5,10 +5,10 @@
 @keyframes b{0%,30%,100%{transform:scale(.92)}10%{transform:scale(1.08)}20%{transform:scale(.98)}26%{transform:scale(1.04)}}
 @media(prefers-reduced-motion:reduce){body.beat #h{animation:none}}
 #n{font-size:64px;line-height:1;font-variant-numeric:tabular-nums;min-height:64px}#s{min-height:3.2em;max-width:22em;color:#cbb6a6}
-button{font:inherit;color:inherit;background:#33211d;border:1px solid #6b463c;border-radius:14px;min-height:50px;padding:0 22px;margin:4px}button.main{background:#a8303a;border-color:#a8303a}button:disabled{opacity:.4}[hidden]{display:none}#a{font-size:15px;background:none}
+button{font:inherit;color:inherit;background:#33211d;border:1px solid #6b463c;border-radius:14px;min-height:50px;padding:0 22px;margin:4px}button.main{background:#a8303a;border-color:#a8303a}button:disabled{opacity:.4}[hidden]{display:none!important}#g{order:-1;margin:0;width:100%;max-width:24em;min-height:11em;max-height:11em;overflow:auto;text-align:left;font:13px/1.55 ui-monospace,Menlo,monospace;color:#a89284;white-space:pre-wrap}#a{font-size:15px;background:none}
 #r{font-size:14px;color:#a08a7c}
 </style>
-<svg id="h" viewBox="0 0 7 6" aria-hidden="true"></svg><div id="n" aria-live="polite"></div><div id="s" role="status">戒指还没牵上</div>
+<pre id="g" aria-label="每一步"></pre><svg id="h" viewBox="0 0 7 6" aria-hidden="true"></svg><div id="n" aria-live="polite"></div><div id="s" role="status">戒指还没牵上</div>
 <div><button id="c" class="main">牵戒指</button><button id="l" disabled>听一下</button><button id="f" disabled>闪一下</button></div><button id="a">找不着？把周围的全列出来</button><div id="r"></div>
 <script type="module">
 import { SERV, RX, TX, packet, heartOf, battOf, median, lock } from './ring.js';
@@ -19,10 +19,28 @@ const one = f => busy = busy.then(f, f);   // 一件一件来，别两句话撞�
 const send = async n => rx.writeValueWithoutResponse ? rx.writeValueWithoutResponse(packet(n)) : rx.writeValue(packet(n));
 function until(pick, ms) { return new Promise(r => { const f = p => { const v = pick(p); if (v != null) { ears.delete(f); clearTimeout(t); r(v); } }, t = setTimeout(() => { ears.delete(f); r(null); }, ms); ears.add(f); }); }
 const link = on => { document.body.classList.toggle('on', on); $('l').disabled = $('f').disabled = !on; $('c').textContent = on ? '牵着呢' : '牵戒指'; $('c').disabled = on; $('a').hidden = on; if (!on) document.body.classList.remove('beat'); };
-async function hold() {
-  step = '连上'; const g = await dev.gatt.connect(); step = '找说话的地方'; const s = await g.getPrimaryService(SERV); rx = await s.getCharacteristic(RX); const tx = await s.getCharacteristic(TX); step = '开耳朵';
+const T0 = Date.now(), log = t => { $('g').textContent += ((Date.now() - T0) / 1000).toFixed(1) + ' ' + t + '\n'; $('g').scrollTop = 1e6; };
+const why = e => [e?.name, e?.code, e?.message || String(e)].filter(x => x != null && x !== '').join(' / ');
+const within = (p, ms, what) => Promise.race([p, sleep(ms).then(() => { throw new Error(what + '等了 ' + ms / 1000 + ' 秒没动静'); })]);
+let step = '', up = false, dropped = 0;
+async function hold() {   // 一步一步来，每步都记
+  step = '连上'; const g = await within(dev.gatt.connect(), 15000, step); log('连上了'); await sleep(700);
+  step = '找说话的地方'; const s = await within(g.getPrimaryService(SERV), 10000, step); log('找到说话的地方');
+  step = '找嘴和耳朵'; rx = await within(s.getCharacteristic(RX), 8000, step); const tx = await within(s.getCharacteristic(TX), 8000, step); log('嘴和耳朵都在');
   tx.oncharacteristicvaluechanged = e => { const v = e.target.value, p = new Uint8Array(v.buffer, v.byteOffset, v.byteLength); [...ears].forEach(f => f(p)); };
-  await tx.startNotifications(); link(true);
+  step = '开耳朵'; await within(tx.startNotifications(), 8000, step); log('耳朵开了');
+  step = '问电量'; const b = await batt(); if (!b) throw new Error('问了没答'); log('电量 ' + b.pct + '%'); up = true; link(true); return b;
+}
+let trying = false;
+async function keep(times) {   // 同一时刻只有一个在牵；断了歇一会儿再来
+  if (trying) return; trying = true;
+  try {
+    for (let i = 1; i <= times; i++) {
+      try { const b = await hold(); say(`牵上了，电量 ${b.pct}%`); return true; }
+      catch (e) { log(`第 ${i} 回停在「${step}」：` + why(e)); try { dev.gatt.disconnect(); } catch {} await sleep(1200 + i * 800); }
+    }
+    link(false); say(`牵了 ${times} 回都没牵住，停在「${step}」。把最上头那几行截给我`); return false;
+  } finally { trying = false; }
 }
 async function batt() { const w = until(battOf, 5000); await send('batt'); return w; }
 async function blink(n = 6) { for (let i = 0; i < n; i++) { await send('blink'); await sleep(3000); } return true; }
@@ -31,15 +49,14 @@ async function heart(sec = 40, want = 8) {
   try { while (v.length < want && Date.now() < end) { const n = await until(p => p[0] === 0x69 ? 1 : null, 4000); if (!n) await send('more'); } } finally { ears.delete(f); await send('stop'); }
   if (!v.length) return null; const m = median(v); $('n').textContent = m; document.body.style.setProperty('--t', 60000 / m + 'ms'); document.body.classList.add('beat'); return { bpm: m, all: v };
 }
-let step = '';
 const grab = async all => {
   if (!navigator.bluetooth) return say('这个浏览器不会蓝牙，要用 Bluefy 打开');
   try {
-    step = '挑戒指'; say('找戒指…'); dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERV] } : { filters: [{ namePrefix: 'R08' }, { namePrefix: 'COLMI' }], optionalServices: [SERV] });
-    say('挑中了 ' + (dev.name || '没名字的') + '，正在牵');
-    dev.addEventListener('gattserverdisconnected', async () => { link(false); say('戒指松手了，正在重新牵'); for (let i = 0; i < 20; i++) { try { await hold(); return say('又牵上了'); } catch { await sleep(3000); } } say('牵不回来，点一下「牵戒指」'); });
-    await hold(); step = '问电量'; const b = await one(batt); say(b ? `牵上了，电量 ${b.pct}%` : '牵上了'); try { await navigator.wakeLock?.request('screen'); } catch {}
-  } catch (e) { link(false); say(`没牵上，停在「${step}」这一步：` + [e.name, e.code, e.message || String(e)].filter(x => x != null && x !== '').join(' / ')); }
+    say('找戒指…'); dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERV] } : { filters: [{ namePrefix: 'R08' }, { namePrefix: 'COLMI' }], optionalServices: [SERV] });
+  } catch (e) { log('挑戒指没成：' + why(e)); return say('没挑着戒指'); }
+  log('挑中 ' + (dev.name || '没名字的')); say('正在牵');
+  dev.addEventListener('gattserverdisconnected', () => { log('松手了 ' + ++dropped); if (up) { up = false; link(false); say('戒指松手了，正在重新牵'); keep(8); } });
+  if (await keep(5)) { try { await navigator.wakeLock?.request('screen'); } catch {} }
 };
 $('c').onclick = () => grab(false); $('a').onclick = () => grab(true);
 $('l').onclick = () => one(async () => { say('在听，手别动'); const h = await heart(); say(h ? '听着了' : '没听着。擦干，凸点转到手心那边，贴紧再来'); }).catch(e => say('断了：' + e.message));
