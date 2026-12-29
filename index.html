@@ -55,7 +55,7 @@ async function heart(sec = 40, want = 8) {
 const grab = async all => {
   if (!navigator.bluetooth) return say('这个浏览器不会蓝牙，要用 Bluefy 打开');
   try {
-    say('找戒指…'); dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERV] } : { filters: [{ namePrefix: 'R08' }, { namePrefix: 'COLMI' }], optionalServices: [SERV] });
+    say('找戒指…'); dev = await navigator.bluetooth.requestDevice(all ? { acceptAllDevices: true, optionalServices: [SERV] } : { filters: [{ namePrefix: 'R0' }, { namePrefix: 'R1' }, { namePrefix: 'COLMI' }], optionalServices: [SERV] });
   } catch (e) { log('挑戒指没成：' + why(e)); return say('没挑着戒指'); }
   log('挑中 ' + (dev.name || '没名字的')); say('正在牵');
   dev.addEventListener('gattserverdisconnected', () => { log('松手了 ' + ++dropped); if (up) { up = false; link(false); say('戒指松手了，正在重新牵'); keep(8); } });
@@ -66,9 +66,10 @@ $('l').onclick = () => one(async () => { say('在听，手别动'); const h = aw
 $('f').onclick = () => one(async () => { say('看手'); await blink(3); say('闪完了'); }).catch(e => say('断了：' + e.message));
 
 // 传话：链接 # 后面带着钥匙才开。钥匙只存在这台手机上，不发给任何网站；话都锁好了才出门
-const k = new URLSearchParams(location.hash.slice(1)).get('k') || localStorage.getItem('k');
+const q = new URLSearchParams(location.hash.slice(1)), k = q.get('k') || localStorage.getItem('k');
+if (q.get('n')) localStorage.setItem('n', q.get('n').slice(0, 12)); const W = localStorage.getItem('n') || '他'; $('m').textContent = '想' + W + '了';   // 链接里带了名字就叫名字
 if (!k) $('r').textContent = '只在这台手机上，没往外传';
-else if (!navigator.bluetooth) { $('r').innerHTML = ''; say('这个浏览器牵不了戒指，去 Bluefy 里打开'); const u = location.origin + location.pathname + '#k=' + k, a = document.createElement('a'), b = document.createElement('button'); a.textContent = '用 Bluefy 打开'; a.className = 'go'; a.href = 'bluefy://open?url=' + encodeURIComponent(u); b.textContent = '不行就复制链接，去 Bluefy 粘贴'; b.onclick = async () => { await navigator.clipboard.writeText(u); b.textContent = '复制好了'; }; $('r').append(a, b); }
+else if (!navigator.bluetooth) { $('r').innerHTML = ''; say('这个浏览器牵不了戒指，去 Bluefy 里打开'); const u = location.origin + location.pathname + '#k=' + k + (W === '他' ? '' : '&n=' + encodeURIComponent(W)), a = document.createElement('a'), b = document.createElement('button'); a.textContent = '用 Bluefy 打开'; a.className = 'go'; a.href = 'bluefy://open?url=' + encodeURIComponent(u); b.textContent = '不行就复制链接，去 Bluefy 粘贴'; b.onclick = async () => { await navigator.clipboard.writeText(u); b.textContent = '复制好了'; }; $('r').append(a, b); }
 else lock(k).then(L => {
   localStorage.setItem('k', k); if (location.hash) history.replaceState(null, '', location.pathname); $('m').hidden = false;
   const acks = new Map(), tell = async o => P.send(L.toMac, await L.seal('to-mac', o));
@@ -77,16 +78,16 @@ else lock(k).then(L => {
     if (o.do === 'ping') return tell({ re, page: true, ring: up });
     if (!up) return tell({ re, err: '手机那页开着，但没牵着戒指' });
     one(async () => {
-      if (o.do === 'blink') { say('他想你了，看手'); await blink(Math.min(Math.max(o.n | 0 || 6, 1), 20)); say('刚才是他在闪'); return tell({ re, ok: true }); }
-      if (o.do === 'heart') { say('他在听'); const h = await heart(); say(h ? '他听见了' : '他没听着'); return tell({ re, heart: h }); }
+      if (o.do === 'blink') { say(W + '想你了，看手'); await blink(Math.min(Math.max(o.n | 0 || 6, 1), 20)); say('刚才是' + W + '在闪'); return tell({ re, ok: true }); }
+      if (o.do === 'heart') { say(W + '在听'); const h = await heart(); say(W + (h ? '听见了' : '没听着')); return tell({ re, heart: h }); }
       if (o.do === 'batt') return tell({ re, batt: await batt() });
       return tell({ re, err: '不会这个' });
     }).catch(x => tell({ re, err: String(x.message || x) }));
   }, n => $('r').textContent = n ? '通着外头，话都锁着' : '跟外头断了，在重连');
   $('r').textContent = '在接外头…'; addEventListener('visibilitychange', () => { if (!document.hidden) P.wake(); });
   $('m').onclick = async () => {
-    $('m').disabled = true; const id = crypto.randomUUID(); say('告诉他了'); const heard = new Promise(r => { acks.set(id, () => r(true)); setTimeout(r, 9000, false); }); await tell({ id, poke: true });
-    say(await heard ? '他知道了' : '他那头没人应，等会儿再按'); acks.delete(id); $('m').disabled = false;
+    $('m').disabled = true; const id = crypto.randomUUID(); say('告诉' + W + '了'); const heard = new Promise(r => { acks.set(id, () => r(true)); setTimeout(r, 9000, false); }); await tell({ id, poke: true });
+    say(W + (await heard ? '知道了' : '那头没人应，等会儿再按')); acks.delete(id); $('m').disabled = false;
   };
 }).catch(e => $('r').textContent = '钥匙不对：' + e.message);
 </script></html>

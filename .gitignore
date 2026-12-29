@@ -1,6 +1,6 @@
 node_modules
-page-test.mjs
-remote.mjs
-test.mjs
-package.json
+/key
+ring-qr.html
 NOTES.md
+qr.swift
+post-test*

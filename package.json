@@ -1,0 +1,1 @@
+{"name":"ring-relay","type":"module","private":true,"license":"MIT","engines":{"node":">=22"},"scripts":{"test":"node test.mjs"}}
