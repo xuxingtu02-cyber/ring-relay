@@ -7,3 +7,6 @@ post-test*
 
 /postman/secrets.h
 /postman/build/
+/days/
+/out/
+/events/

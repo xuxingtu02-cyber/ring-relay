@@ -1,4 +1,4 @@
-import { packet, good, heartOf, battOf, median, lock, b64 } from './ring.js';
+import { packet, good, heartOf, battOf, dayDone, dayOf, stepsOf, median, lock, b64 } from './ring.js';
 let bad = 0; const ok = (c, m) => { console.log((c ? '  ' : '✗ ') + m); bad += !c; }, hex = p => Buffer.from(p).toString('hex');
 ok(hex(packet('batt')) === '03' + '00'.repeat(14) + '03' && hex(packet('start')) === '690101' + '00'.repeat(12) + '6b', '跟 Mac 那版发出去的一样');
 for (const x of ['reboot', 'constructor', '__proto__']) { let t = 0; try { packet(x); } catch { t = 1; } ok(t, '不会说 ' + x); }
@@ -16,4 +16,11 @@ ok(hex(long.slice(0, 3)) === '30ac02', '长度照 MQTT 写（300 → ac 02）');
 const { qr, svg } = await import('./qr.js'); const g = qr('https://example.com/#k=' + k), eye = [...'1111111100000110111011011101101110110000011111111'].map(Number);   // 真扫得出来另外拿相机验过，这里守住样子
 ok(g.length === 41 && g.flat().every(v => v === 0 || v === 1) && [[0, 0], [0, 34], [34, 0]].every(([R, C]) => eye.every((v, i) => g[R + (i / 7 | 0)][C + i % 7] === v)) && svg(g).startsWith('<svg'), '二维码：41 格，三只眼睛都在');
 let long2 = 0; try { qr('h'.repeat(135)); } catch { long2 = 1; } ok(long2 && qr('h'.repeat(134)).length === 41, '太长就说太长，不画一张扫不出的');
+// 翻存货：半小时一格，47 格摆在六包里，第 1 包先是日子再是 9 个数
+ok(hex(packet('day', 1798502400)) === '1500f8326b' + '00'.repeat(10) + 'aa' && hex(packet('steps', 1)) === '43010f005f01' + '00'.repeat(9) + 'b3', '翻存货问的那句，跟 Mac 那版一样');
+for (const [w, x] of [['day', 5], ['day', undefined], ['steps', 7], ['steps', -1]]) { let t = 0; try { packet(w, x); } catch { t = 1; } ok(t, `不会乱问 ${w} ${x}`); }
+const slot = Array(48).fill(0); slot[0] = 66; slot[8] = 92; slot[9] = 255; slot[32] = 112; const ps = [mk(0x15, 0, 5, 30), mk(0x15, 1, 0, 0, 0, 0, ...slot.slice(0, 9)), ...[2, 3, 4].map(i => mk(0x15, i, ...slot.slice(9 + 13 * (i - 2), 22 + 13 * (i - 2))))];
+ok(JSON.stringify(dayOf(ps)) === '[["00:00",66],["04:00",92],["16:00",112]]', '一天翻出来，时刻对得上，空的和怪数不算'); ok(!dayDone(ps.slice(0, 4)) && dayDone(ps) && dayDone([mk(0x15, 255)]) && dayOf([mk(0x15, 255)]).length === 0, '收齐才算完；没存就是没存');
+ok(JSON.stringify(dayOf(ps.filter((_, i) => i !== 3))) === '[["00:00",66],["04:00",92],["16:00",112]]'.replace(',["16:00",112]', ''), '半路丢一包，后头的时刻不串'); ok(JSON.stringify(stepsOf([mk(0x43, 240, 2), mk(0x43, 0x26, 0x12, 0x29, 64, 0, 2, 9, 9, 9, 8, 1, 0)])) === '[[960,2057]]', '步数和钟头');
+const M = await import('./ridge.mjs'), pic = M.draw('t', dayOf(ps).concat([['16:30', 80], ['17:00', 70]]), [['t', 960, 600]], { press: ['16:17'] }, 1025), cnt = k => pic.split(k).length - 1; ok(cnt('class="ridge"') === 3 && cnt('class="bridge"') === 2 && cnt('class="lamp"') === 1 && cnt('class="fog"') === 1 && !/NaN|undefined/.test(pic), '画得成山：断处有桥，按过的那下有灯笼，没到的地方有雾');
 console.log(bad ? '有坏的 ' + bad : '全过'); process.exit(bad ? 1 : 0);

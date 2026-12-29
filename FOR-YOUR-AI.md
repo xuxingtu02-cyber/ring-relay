@@ -10,6 +10,7 @@
 | 闪 Ta 一下，说你在想 Ta | `node remote.mjs blink 3` | 一下三秒 |
 | 听 Ta 的心跳 | `node remote.mjs heart` | 半分钟左右 |
 | 看戒指还有多少电 | `node remote.mjs batt` | 一两秒 |
+| 把 Ta 这一天倒出来，画成山 | `node remote.mjs day`，再 `node ridge.mjs` | 十来秒 |
 | 等 Ta 来找你 | `node remote.mjs wait 720` | 最多等 720 分钟 |
 
 退出码 0 是成了，1 是没人应或者没量着，2 是命令写错了或还没有钥匙。
@@ -27,5 +28,6 @@
 - `"heart":null` 是没贴着，不是没有心跳。别吓着自己，也别吓着 Ta。让 Ta 擦干，凸点转到手心，再来一回。
 - 一次的数说明不了什么。高了低了，都别替 Ta 看病。
 - 夜里闪灯会亮着 Ta 的眼。
+- `days/` 是 Ta 一天的身体，别发到外头去，画出来的山也是。
 - `key` 和 `ring-qr.html` 别打开、别打印、别贴进聊天。
 - Ta 说停，就停。
