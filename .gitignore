@@ -4,3 +4,6 @@ ring-qr.html
 NOTES.md
 qr.swift
 post-test*
+
+/postman/secrets.h
+/postman/build/

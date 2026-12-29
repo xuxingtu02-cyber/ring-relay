@@ -20,6 +20,6 @@ const P = post(L.toMac, async t => {
   const o = await L.open('to-mac', t); if (!o || done) return;
   if (cmd === 'wait') { if (o.poke) { done = true; await say({ ack: o.id }); bye(0, new Date().toLocaleString('zh-CN'), '那头按了「想他了」'); } return; }
   if (o.re === id) { done = true; const { id: _, at, re, ...r } = o; bye(o.err || r.heart === null ? 1 : 0, JSON.stringify(r), ((Date.now() - sent) / 1000).toFixed(1) + ' 秒'); }
-}, async up => { if (up && !sent && cmd !== 'wait') { sent = 1; await new Promise(r => setTimeout(r, 1200)); sent = Date.now(); await say({ id, do: cmd, n: n ? +n : undefined }); } else if (up && !sent) { sent = 1; console.log('耳朵开着'); } });
+}, async up => { if (up && cmd !== 'wait') { if (!sent) { sent = 1; await new Promise(r => setTimeout(r, 1200)); sent = Date.now(); } if (sent > 1) await say({ id, do: cmd, n: n ? +n : undefined }); }   /* 又通了一个站就再说一遍：对面也许只在那个站。同一个 id，对面只当一回 */ else if (up && !sent) { sent = 1; console.log('耳朵开着'); } });
 const max = cmd === 'wait' ? (+n || 60) * 60 : { heart: 60, blink: 75 }[cmd] || 12;
 setTimeout(() => { if (!done) bye(1, cmd === 'wait' ? '到点了，没人按' : sent > 1 ? '没回话：手机那页没开着，或者没网' : '传话站一个都没连上'); }, max * 1000);
