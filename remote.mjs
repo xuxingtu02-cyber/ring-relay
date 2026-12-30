@@ -25,5 +25,6 @@ const P = post(L.toMac, async t => {
     if (r.day) { const { date, heart, steps } = r.day; if (!/^\d{4}-\d\d-\d\d$/.test(date)) return bye(1, '日子不对'); if (!heart.length) return bye(1, date + ' 没存心跳。先在 QRing 里打开心率自动测，过一天再来'); const p = book(date, d => { d.heart = heart; d.steps = steps; }); return bye(0, `${date}：心跳 ${heart.length} 格，步数 ${steps.length} 个钟头，在 ${p}`); }
     bye(o.err || r.heart === null ? 1 : 0, JSON.stringify(r), ((Date.now() - sent) / 1000).toFixed(1) + ' 秒'); }
 }, async up => { if (up && cmd !== 'wait') { if (!sent) { sent = 1; await new Promise(r => setTimeout(r, 1200)); sent = Date.now(); } if (sent > 1) await say({ id, do: cmd, n: n ? +n : undefined }); }   /* 又通了一个站就再说一遍：对面也许只在那个站。同一个 id，对面只当一回 */ else if (up && !sent) { sent = 1; console.log('耳朵开着'); } });
+if (cmd !== 'wait') setInterval(() => { if (sent > 1 && !done && P.ready) say({ id, do: cmd, n: n ? +n : undefined }); }, 4000).unref();   // 没人应就再说一遍，路上丢了一封也不要紧
 const max = cmd === 'wait' ? (+n || 60) * 60 : { heart: 60, blink: 75, day: 30 }[cmd] || 12;
 setTimeout(() => { if (!done) bye(1, cmd === 'wait' ? '到点了，没人按' : sent > 1 ? '没回话：手机那页没开着，或者没网' : '传话站一个都没连上'); }, max * 1000);
