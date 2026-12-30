@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <vector>
 #include "words.h"
+#include "waves.h"
 #include "secrets.h"
 
 static const char *SERV = "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e", *RX_ID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e", *TX_ID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
@@ -96,9 +97,7 @@ void tell(const String &fields) { if (!clockOk()) return; String t = seal("to-ma
 // ---- 戒指：只会说这几句 ----
 BLEClient *cl; BLERemoteCharacteristic *rx; volatile bool held = false; QueueHandle_t ears; 
 uint8_t sumOf(const uint8_t *p) { uint8_t s = 0; for (int i = 0; i < 15; i++) s += p[i]; return s; }
-volatile bool wantOut = false, told = false; volatile uint32_t wavedAt = 0, waved = 0;
-void onWave() {   // 戒指把连着的一阵挥手算一下，两下之间最少隔三秒。五秒半里来第二下就是想他了；接着挥个没完只报一回，歇够十秒才算新的
-  uint32_t t = millis(), gap = t - wavedAt; if (!wavedAt || gap > 10000) told = false; else if (gap <= 5500 && !told) told = wantOut = true; wavedAt = t; waved = waved + 1; }
+Waves waves; volatile uint32_t waved = 0; void onWave() { waves.seen(millis()); waved = waved + 1; }
 void onRing(BLERemoteCharacteristic *, uint8_t *d, size_t n, bool) { if (n != 16 || d[15] != sumOf(d)) return; if (d[0] == 0x02) { if (d[1] == 2) onWave(); return; } P16 p; memcpy(p.b, d, 16); xQueueSend(ears, &p, 0); }
 bool talk(Word w) { static const uint8_t W[5][3] = {{0x03}, {0x10}, {0x69, 1, 1}, {0x69, 1, 3}, {0x6a, 1, 0}}; uint8_t p[16] = {0}; memcpy(p, W[w], 3); p[15] = sumOf(p); return held && rx && rx->writeValue(p, 16, false); }
 bool ask(uint8_t op, const uint8_t *arg, int n) { uint8_t p[16] = {0}; if (op != 0x15 && op != 0x43) return false; p[0] = op; memcpy(p + 1, arg, n); p[15] = sumOf(p); return held && rx && rx->writeValue(p, 16, false); }   // 翻它自己存的，都是读
@@ -131,14 +130,14 @@ void day(const String &re, int back) {   // 它自己存的一天，跟手机那
   for (auto &p : v) if (p.b[1] != 255 && p.b[1] != 240) s += (s.length() ? ",[" : "[") + String(p.b[4] * 15) + "," + String(p.b[9] | p.b[10] << 8) + "]";
   tell("\"re\":\"" + re + "\",\"day\":{\"date\":\"" + date + "\",\"heart\":[" + h + "],\"steps\":[" + s + "]}");
 }
-// 挥手当「想他了」：挥一阵，顿一下，再挥一阵
+// 挥手当「想他了」：挥一阵，顿一下，再挥一阵，停住。怎么数在 waves.h
 void waveOn(bool on) { auto w = [](uint8_t v) { uint8_t p[16] = {0x02, v}; p[15] = sumOf(p); if (held && rx) rx->writeValue(p, 16, false); }; if (on) { w(4); rest(300); w(5); } else w(6); }
 String pokeId; bool acked = false;
 #ifndef NIGHT_DARK
 #define NIGHT_DARK false
 #endif
 bool night() { if (!NIGHT_DARK) return false; int h = (nowMs() / 3600000 + TZ_HOURS + 24) % 24; return h >= 22 || h < 8; }   // 怕晃醒的写 NIGHT_DARK true：夜里信照送，不闪
-void hands_up() { static uint32_t shown = 0; if (shown != waved) { shown = waved; SAY("挥手，第 %lu 下\n", shown); } if (!wantOut) return; wantOut = false; SAY("想他了，去告诉那头\n");
+void hands_up() { static uint32_t shown = 0; if (shown != waved) { shown = waved; SAY("挥手，第 %lu 下\n", shown); } if (!waves.ready(millis())) return; SAY("想他了，去告诉那头\n");
   pokeId = newId(); acked = false; for (int i = 0; i < 3 && !acked; i++) { String t = seal("to-mac", "\"poke\":true,\"wave\":true", pokeId); for (auto &s : st) s.say(t); uint32_t at = millis(); while (!acked && millis() - at < 3000) rest(50); }
   SAY(acked ? "那头知道了\n" : "那头没人应\n"); if (acked && !night()) { waveOn(false); talk(BLINK); waveOn(true); } }
 void heard(const String &t) {
