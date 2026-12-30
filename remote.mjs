@@ -16,11 +16,14 @@ if (cmd === 'qr') {   // 链接里有钥匙，所以只存成文件，不打印
   console.log('画好了：' + out + '，用浏览器打开给手机扫，扫完删掉'); process.exit(0);
 }
 const book = (date, f) => { const p = path.join(process.env.RING_DAYS || path.join(import.meta.dirname, 'days'), date + '.json'); fs.mkdirSync(path.dirname(p), { recursive: true, mode: 0o700 }); const d = fs.existsSync(p) ? JSON.parse(fs.readFileSync(p, 'utf8')) : {}; f(d); fs.writeFileSync(p, JSON.stringify(d), { mode: 0o600 }); return p; };   // 一天一个本子，只在这台电脑上
-const L = await lock(fs.readFileSync(KEY, 'utf8').trim()), id = b64(crypto.getRandomValues(new Uint8Array(9))); let sent = 0, done = false;
+const L = await lock(fs.readFileSync(KEY, 'utf8').trim()), id = b64(crypto.getRandomValues(new Uint8Array(9))), ask = b64(crypto.getRandomValues(new Uint8Array(9))); let sent = 0, done = false, asked = false, empty = null;
 const say = async o => P.send(L.toRing, await L.seal('to-ring', o));
 const P = post(L.toMac, async t => {
   const o = await L.open('to-mac', t); if (!o || done) return;
   if (cmd === 'wait') { if (o.poke) { done = true; await say({ ack: o.id }); const t = new Date(); book([t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'), d => (d.press ??= []).push(t.toTimeString().slice(0, 5))); bye(0, new Date().toLocaleString('zh-CN'), o.wave ? '那头挥手了：想他了' : '那头按了「想他了」'); } return; }
+  if (o.re === ask) { if (o.ring) empty = null; return; }   // 那句「没牵着」作废，真牵着的那个还在忙
+  if (o.re === id && (o.page && !o.ring || /没牵着/.test(o.err || ''))) {   // 手机那页开着、戒指却在小邮差手里：先别信，问问还有谁
+    if (asked) return; asked = true; empty = o; await say({ id: ask, do: 'ping' }); return void setTimeout(() => { if (done || !empty) return; done = true; const { id: _, at, re, ...r } = empty; bye(o.err ? 1 : 0, JSON.stringify(r)); }, 4000); }
   if (o.re === id) { done = true; const { id: _, at, re, ...r } = o;
     if (r.day) { const { date, heart, steps } = r.day; if (!/^\d{4}-\d\d-\d\d$/.test(date)) return bye(1, '日子不对'); if (!heart.length) return bye(1, date + ' 没存心跳。先在 QRing 里打开心率自动测，过一天再来'); const p = book(date, d => { d.heart = heart; d.steps = steps; }); return bye(0, `${date}：心跳 ${heart.length} 格，步数 ${steps.length} 个钟头，在 ${p}`); }
     bye(o.err || r.heart === null ? 1 : 0, JSON.stringify(r), ((Date.now() - sent) / 1000).toFixed(1) + ' 秒'); }
