@@ -5,8 +5,9 @@ NOTES.md
 qr.swift
 post-test*
 
-/postman/secrets.h
+/postman/secrets.h*
 /postman/build/
 /days/
 /out/
 /events/
+/postman/house/look.py

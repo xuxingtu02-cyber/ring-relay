@@ -20,7 +20,7 @@ const L = await lock(fs.readFileSync(KEY, 'utf8').trim()), id = b64(crypto.getRa
 const say = async o => P.send(L.toRing, await L.seal('to-ring', o));
 const P = post(L.toMac, async t => {
   const o = await L.open('to-mac', t); if (!o || done) return;
-  if (cmd === 'wait') { if (o.poke) { done = true; await say({ ack: o.id }); const t = new Date(); book([t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'), d => (d.press ??= []).push(t.toTimeString().slice(0, 5))); bye(0, new Date().toLocaleString('zh-CN'), '那头按了「想他了」'); } return; }
+  if (cmd === 'wait') { if (o.poke) { done = true; await say({ ack: o.id }); const t = new Date(); book([t.getFullYear(), String(t.getMonth() + 1).padStart(2, '0'), String(t.getDate()).padStart(2, '0')].join('-'), d => (d.press ??= []).push(t.toTimeString().slice(0, 5))); bye(0, new Date().toLocaleString('zh-CN'), o.wave ? '那头挥手了：想他了' : '那头按了「想他了」'); } return; }
   if (o.re === id) { done = true; const { id: _, at, re, ...r } = o;
     if (r.day) { const { date, heart, steps } = r.day; if (!/^\d{4}-\d\d-\d\d$/.test(date)) return bye(1, '日子不对'); if (!heart.length) return bye(1, date + ' 没存心跳。先在 QRing 里打开心率自动测，过一天再来'); const p = book(date, d => { d.heart = heart; d.steps = steps; }); return bye(0, `${date}：心跳 ${heart.length} 格，步数 ${steps.length} 个钟头，在 ${p}`); }
     bye(o.err || r.heart === null ? 1 : 0, JSON.stringify(r), ((Date.now() - sent) / 1000).toFixed(1) + ' 秒'); }
