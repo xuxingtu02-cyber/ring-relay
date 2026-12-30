@@ -134,7 +134,10 @@ void day(const String &re, int back) {   // 它自己存的一天，跟手机那
 // 挥手当「想他了」：挥一阵，顿一下，再挥一阵
 void waveOn(bool on) { auto w = [](uint8_t v) { uint8_t p[16] = {0x02, v}; p[15] = sumOf(p); if (held && rx) rx->writeValue(p, 16, false); }; if (on) { w(4); rest(300); w(5); } else w(6); }
 String pokeId; bool acked = false;
-bool night() { int h = (nowMs() / 3600000 + TZ_HOURS + 24) % 24; return h >= 22 || h < 8; }   // 夜里信照送，不闪，别晃醒了人
+#ifndef NIGHT_DARK
+#define NIGHT_DARK false
+#endif
+bool night() { if (!NIGHT_DARK) return false; int h = (nowMs() / 3600000 + TZ_HOURS + 24) % 24; return h >= 22 || h < 8; }   // 怕晃醒的写 NIGHT_DARK true：夜里信照送，不闪
 void hands_up() { static uint32_t shown = 0; if (shown != waved) { shown = waved; SAY("挥手，第 %lu 下\n", shown); } if (!wantOut) return; wantOut = false; SAY("想他了，去告诉那头\n");
   pokeId = newId(); acked = false; for (int i = 0; i < 3 && !acked; i++) { String t = seal("to-mac", "\"poke\":true,\"wave\":true", pokeId); for (auto &s : st) s.say(t); uint32_t at = millis(); while (!acked && millis() - at < 3000) rest(50); }
   SAY(acked ? "那头知道了\n" : "那头没人应\n"); if (acked && !night()) { waveOn(false); talk(BLINK); waveOn(true); } }

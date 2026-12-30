@@ -4,3 +4,4 @@ static const char *NETS[][2] = {{"家里的 Wi-Fi", "密码"}, {"手机热点", 
 #define RING_KEY "上一层 key 文件里那一串"
 #define TZ_HOURS 8   // 你在东几区；西边写负的
 #define WAVE_BUTTON true   // 挥两阵手当「想他了」；老是认错就写 false
+#define NIGHT_DARK false   // 夜里怕晃眼就写 true
