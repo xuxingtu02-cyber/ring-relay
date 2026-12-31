@@ -79,11 +79,12 @@ struct Station {
         // 不用 WiFiClient 自己查门牌：它跟对表撞上会摔
       if (!in) { bad = at; SAY("%s：敲不开门，%lu 毫秒\n", host, millis() - t0); next = millis() + (fails < 6 ? 8000 << fails++ : 600000); if (alone()) next = millis() + 5000; return; } fails = 0;
       std::vector<uint8_t> v; str(v, "MQTT"); v.insert(v.end(), {4, 2, 0, 45}); String id = "r" + newId() ; id.replace('-', 'x'); id.replace('_', 'x'); str(v, id); put(0x10, v); SAY("%s：敲开了 %s，%lu 毫秒\n", host, c.remoteIP().toString().c_str(), millis() - t0); since = last = millis(); return; }
-    while (c.available()) { uint8_t t[256]; int n = c.read(t, sizeof t); if (n <= 0) break; HEAR("  %s 来 %d 字\n", host, n); buf.insert(buf.end(), t, t + n); last = millis(); if (buf.size() > 8000) return drop("话太长"); }
+    while (c.available()) { uint8_t t[256]; int n = c.read(t, sizeof t); if (n <= 0) break; HEAR("  %s 来 %d 字\n", host, n); buf.insert(buf.end(), t, t + n); if (buf.size() > 8000) return drop("话太长"); }
     while (buf.size() >= 2) { size_t n = 0, m = 1, i = 1; uint8_t d; bool part = false; do { if (i >= buf.size()) { part = true; break; } if (i > 4) return drop("包坏了"); d = buf[i++]; n += (d & 127) * m; m *= 128; } while (d & 128); if (part || buf.size() < i + n) break;
       std::vector<uint8_t> b(buf.begin() + i, buf.begin() + i + n); uint8_t h = buf[0]; buf.erase(buf.begin(), buf.begin() + i + n);
       if (h >> 4 == 2) { if (b.size() < 2 || b[1]) return drop("不让进"); std::vector<uint8_t> v{0, 1}; str(v, toRing); v.push_back(0); put(0x82, v); }
       else if (h >> 4 == 9) { if (b.size() < 3 || b[2] > 2) return drop("不让听"); ready = true; pinged = millis(); SAY("通着 %s\n", host); }
+      else if (h >> 4 == 13) last = millis();   // 只有这句「我在」才说明我的话它听得见。别人捎来的信不算：耳朵好使，嗓子哑着，照样收得到信
       else if (h >> 4 == 3 && b.size() > 2) { size_t k = 2 + (b[0] << 8 | b[1]) + ((h >> 1 & 3) ? 2 : 0); if (k <= b.size()) heard(String((const char *)b.data() + k, b.size() - k)); } }
     if (!ready && millis() - since > 10000) return drop("等太久"); if (!ready) return;
     if (asked && (int32_t)(last - asked) >= 0) asked = 0; if (asked && millis() - asked > 12000) return drop("没动静");   // 问了不应就重敲

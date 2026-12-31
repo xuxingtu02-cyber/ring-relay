@@ -11,21 +11,24 @@ export function unpack(buf) {   // 从攒着的字节里取整包：[[head, body
   }
   return [out, buf.slice(at)];
 }
-export function post(topic, onText, onState = () => {}, stations = STATIONS) {
+export function post(topic, onText, onState = () => {}, stations = STATIONS, every = 25000) {
   const lines = stations.map(url => ({ url, ready: false })); let closed = false; const state = () => onState(lines.filter(l => l.ready).length);
   const open = l => {
-    if (closed) return; let buf = new Uint8Array(0), ping, ws; try { ws = l.ws = new WebSocket(url(l), 'mqtt'); } catch { return void setTimeout(open, 5000, l); } ws.binaryType = 'arraybuffer';
-    const late = setTimeout(() => ws.close(), 10000);
+    if (closed) return; let buf = new Uint8Array(0), ping, ws, owed = false, over = false; try { ws = l.ws = new WebSocket(url(l), 'mqtt'); } catch { return void setTimeout(open, 5000, l); } ws.binaryType = 'arraybuffer';
+    const shut = () => { if (over) return; over = true; clearTimeout(late); clearInterval(ping); ws.onmessage = ws.onclose = null; try { ws.close(); } catch {} if (l.ready) { l.ready = false; state(); } if (!closed) setTimeout(open, 3000, l); };   // 线要是死透了，等它自己说再见得等很久，这头先当它走了
+    const beat = () => { if (ws.readyState !== 1) return; if (owed) return shut(); owed = true; ws.send(new Uint8Array([0xC0, 0])); };   // 上回问的「在吗」还没答，就是哑了，换一条
+    const late = setTimeout(shut, 10000);
     ws.onopen = () => ws.send(pack(0x10, [...str('MQTT'), 4, 2, 0, 45, ...str('r' + Math.random().toString(36).slice(2, 14))]));
     ws.onmessage = e => {
       let got; try { [got, buf] = unpack(new Uint8Array([...buf, ...new Uint8Array(e.data)])); } catch { return ws.close(); }
       for (const [h, b] of got) {
-        if (h >> 4 === 2) { if (b[1] !== 0) return ws.close(); ws.send(pack(0x82, [0, 1, ...str(topic), 0])); ping = setInterval(() => ws.readyState === 1 && ws.send(new Uint8Array([0xC0, 0])), 25000); }
+        if (h >> 4 === 2) { if (b[1] !== 0) return ws.close(); ws.send(pack(0x82, [0, 1, ...str(topic), 0])); clearInterval(ping); ping = setInterval(beat, every); }
+        if (h >> 4 === 13) owed = false;
         if (h >> 4 === 9) { clearTimeout(late); if (b[2] > 2) return ws.close(); l.ready = true; state(); }
         if (h >> 4 === 3) { const n = b[0] << 8 | b[1], q = h >> 1 & 3; onText(td.decode(b.slice(2 + n + (q ? 2 : 0)))); }
       }
     };
-    ws.onclose = () => { clearTimeout(late); clearInterval(ping); if (l.ready) { l.ready = false; state(); } if (!closed) setTimeout(open, 3000, l); }; ws.onerror = () => {};
+    ws.onclose = shut; ws.onerror = () => {};
   };
   const url = l => l.url; lines.forEach(open);
   return {
