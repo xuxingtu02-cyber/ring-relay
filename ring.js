@@ -1,9 +1,10 @@
 // 戒指的话和传话的锁。手机网页、Mac 那头、测试都用这一份。
 export const SERV = '6e40fff0-b5a3-f393-e0a9-e50e24dcca9e', RX = '6e400002-b5a3-f393-e0a9-e50e24dcca9e', TX = '6e400003-b5a3-f393-e0a9-e50e24dcca9e';
 const CMDS = { batt: [0x03], blink: [0x10], start: [0x69, 1, 1], more: [0x69, 1, 3], stop: [0x6a, 1, 0, 0] };   // 只有这几句，别的不会说
+const WEEK = n => { if (!Number.isInteger(n) || n < 0 || n > 6) throw new Error('只存得下七天'); return n; };
 const ASK = {   // 翻它自己存的，都是读
   day: s => { if (!Number.isInteger(s) || s < 0 || s > 0xffffffff || s % 86400) throw new Error('要整天'); return [0x15, s & 255, s >> 8 & 255, s >> 16 & 255, s >>> 24]; },
-  steps: n => { if (!Number.isInteger(n) || n < 0 || n > 6) throw new Error('只存得下七天'); return [0x43, n, 0x0f, 0, 0x5f, 1]; },
+  steps: n => [0x43, WEEK(n), 0x0f, 0, 0x5f, 1], stress: n => [0x37, WEEK(n)], hrv: n => [0x39, WEEK(n)],
 };
 export function packet(name, arg) {
   const c = Object.hasOwn(ASK, name) ? ASK[name](arg) : Object.hasOwn(CMDS, name) ? CMDS[name] : null; if (!c) throw new Error('不会说这句: ' + name);
@@ -13,13 +14,18 @@ export const good = p => p.length === 16 && p[15] === (p.slice(0, 15).reduce((a,
 export const heartOf = p => good(p) && p[0] === 0x69 && p[1] === 1 && p[2] === 0 && p[3] >= 30 && p[3] <= 220 ? p[3] : null;
 export const battOf = p => good(p) && p[0] === 0x03 ? { pct: p[1], charging: !!p[2] } : null;
 const hm = m => String(m / 60 | 0).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
-export function dayDone(ps) { const h = ps.find(p => p[0] === 0x15 && p[1] === 0); return ps.some(p => p[0] === 0x15 && p[1] === 255) || !!h && new Set(ps.filter(p => p[0] === 0x15).map(p => p[1])).size >= h[2]; }
+export function dayDone(ps, op = 0x15) { const h = ps.find(p => p[0] === op && p[1] === 0); return ps.some(p => p[0] === op && p[1] === 255) || !!h && new Set(ps.filter(p => p[0] === op).map(p => p[1])).size >= h[2]; }
 export function dayOf(ps) {   // 一天的心跳：[['08:30', 82], ...]；没存是 []
   const by = new Map(ps.filter(p => good(p) && p[0] === 0x15).map(p => [p[1], p])), h = by.get(0); if (by.has(255) || !h || !by.has(1)) return [];
   const v = [...by.get(1).slice(6, 15)], every = h[3] || 5; for (let i = 2; i < h[2]; i++) v.push(...(by.has(i) ? by.get(i).slice(2, 15) : new Array(13).fill(0)));
   return v.map((x, i) => [i * every, x]).filter(([m, x]) => m < 1440 && x >= 30 && x <= 220).map(([m, x]) => [hm(m), x]);
 }
 export const stepsOf = ps => ps.filter(p => good(p) && p[0] === 0x43 && p[1] !== 255 && p[1] !== 240).map(p => [p[4] * 15, p[9] | p[10] << 8]);   // [[第几分钟, 步数], ...]
+export function slotsOf(ps, op) {   // 压力 0x37、HRV 0x39 的一天：[['09:30', 41], ...]；没打开、没存是 []
+  const by = new Map(ps.filter(p => good(p) && p[0] === op).map(p => [p[1], p])), h = by.get(0); if (by.has(255) || !h || !by.has(1)) return [];
+  const v = [...by.get(1).slice(3, 15)], every = h[3] || 30; for (let i = 2; i < h[2]; i++) v.push(...(by.has(i) ? by.get(i).slice(2, 15) : new Array(13).fill(0)));
+  return v.map((x, i) => [i * every, x]).filter(([m, x]) => m < 1440 && x).map(([m, x]) => [hm(m), x]);
+}
 // 睡眠走另一条道，只会问这一句，是读
 export const BIG = { serv: 'de5bf728-d711-4e47-af26-65e3012a5dc7', rx: 'de5bf72a-d711-4e47-af26-65e3012a5dc7', tx: 'de5bf729-d711-4e47-af26-65e3012a5dc7', ask: new Uint8Array([0xbc, 0x27, 1, 0, 0xff, 0, 0xff]) };
 export function bigOf(b) {   // 一段段攒起来的字节 → 睡眠那本的内容；还没收全是 null

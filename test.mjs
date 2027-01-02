@@ -1,4 +1,4 @@
-import { packet, good, heartOf, battOf, dayDone, dayOf, stepsOf, BIG, bigOf, nightsOf, median, lock, b64 } from './ring.js';
+import { packet, good, heartOf, battOf, dayDone, dayOf, stepsOf, slotsOf, BIG, bigOf, nightsOf, median, lock, b64 } from './ring.js';
 let bad = 0; const ok = (c, m) => { console.log((c ? '  ' : '✗ ') + m); bad += !c; }, hex = p => Buffer.from(p).toString('hex');
 ok(hex(packet('batt')) === '03' + '00'.repeat(14) + '03' && hex(packet('start')) === '690101' + '00'.repeat(12) + '6b', '跟 Mac 那版发出去的一样');
 for (const x of ['reboot', 'constructor', '__proto__']) { let t = 0; try { packet(x); } catch { t = 1; } ok(t, '不会说 ' + x); }
@@ -22,6 +22,11 @@ for (const [w, x] of [['day', 5], ['day', undefined], ['steps', 7], ['steps', -1
 const slot = Array(48).fill(0); slot[0] = 66; slot[8] = 92; slot[9] = 255; slot[32] = 112; const ps = [mk(0x15, 0, 5, 30), mk(0x15, 1, 0, 0, 0, 0, ...slot.slice(0, 9)), ...[2, 3, 4].map(i => mk(0x15, i, ...slot.slice(9 + 13 * (i - 2), 22 + 13 * (i - 2))))];
 ok(JSON.stringify(dayOf(ps)) === '[["00:00",66],["04:00",92],["16:00",112]]', '一天翻出来，时刻对得上，空的和怪数不算'); ok(!dayDone(ps.slice(0, 4)) && dayDone(ps) && dayDone([mk(0x15, 255)]) && dayOf([mk(0x15, 255)]).length === 0, '收齐才算完；没存就是没存');
 ok(JSON.stringify(dayOf(ps.filter((_, i) => i !== 3))) === '[["00:00",66],["04:00",92],["16:00",112]]'.replace(',["16:00",112]', ''), '半路丢一包，后头的时刻不串'); ok(JSON.stringify(stepsOf([mk(0x43, 240, 2), mk(0x43, 0x26, 0x12, 0x29, 64, 0, 2, 9, 9, 9, 8, 1, 0)])) === '[[960,2057]]', '步数和钟头');
+// 压力、HRV：第 1 包十二个数，往后一包十三个。跟 Mac 那版用同一份假数
+const V = Object.assign(Array(51).fill(0), { 0: 41, 11: 33, 12: 55, 24: 62, 47: 60 }), Q = op => [mk(op, 0, 5, 30), mk(op, 1, 0, ...V.slice(0, 12)), ...[2, 3, 4].map(i => mk(op, i, ...V.slice(12 + 13 * (i - 2), 25 + 13 * (i - 2))))], J = JSON.stringify, want = '[["00:00",41],["05:30",33],["06:00",55],["12:00",62],["23:30",60]]';
+ok(hex(packet('stress', 0)) === '37' + '00'.repeat(14) + '37' && hex(packet('hrv', 1)) === '3901' + '00'.repeat(13) + '3a', '问压力、HRV 的那两句，跟 Mac 那版一样'); for (const [w, x] of [['stress', 7], ['stress', undefined], ['hrv', -1]]) { let t = 0; try { packet(w, x); } catch { t = 1; } ok(t, `不会乱问 ${w} ${x}`); }
+ok(J(slotsOf(Q(0x37), 0x37)) === want && J(slotsOf(Q(0x39).reverse(), 0x39)) === want, '一天的压力、HRV：时刻对得上，空格不算，包乱序也对'); ok(J(slotsOf(Q(0x37).filter((_, i) => i !== 2), 0x37)) === '[["00:00",41],["05:30",33],["23:30",60]]', '半路丢一包，后头的时刻不串');
+ok(!slotsOf([mk(0x37, 255)], 0x37).length && !slotsOf(Q(0x37).slice(0, 1), 0x37).length && !slotsOf(Q(0x37), 0x39).length, '没存、没收全、认错门，都是空的'); ok(dayDone(Q(0x39), 0x39) && !dayDone(Q(0x39).slice(0, 4), 0x39) && dayDone([mk(0x37, 255)], 0x37) && !dayDone(Q(0x37), 0x39), '收齐才算完，各数各的');
 // 睡眠：一晚一条，几天前、多长、几点睡、几点醒，后头两个一对
 const night = (ago, a, z, ...s) => [ago, 4 + s.length * 2, a & 255, a >> 8, z & 255, z >> 8, ...s.flat()], msg = (k, b) => [0xbc, k, b.length & 255, b.length >> 8, 1, 2, ...b], S = [2, ...night(0, 1407, 390, [2, 30], [3, 60], [4, 20], [5, 3], [2, 250]), ...night(1, 30, 420, [2, 100], [9, 10], [3, 50])], U = a => new Uint8Array(a), [n0, n1] = nightsOf(U(S));
 ok(hex(BIG.ask) === 'bc270100ff00ff', '问睡眠的那句，跟 Mac 那版一样'); ok(hex(bigOf(U([0, 1, ...msg(0x25, [9, 9]), ...msg(0x27, S)]))) === hex(U(S)) && [3, 6, 20, S.length + 5].every(i => bigOf(U(msg(0x27, S).slice(0, i))) === null), '前头夹着别的也挑得出来；没收全就说没收全');

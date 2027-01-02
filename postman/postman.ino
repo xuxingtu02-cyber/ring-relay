@@ -101,7 +101,7 @@ uint8_t sumOf(const uint8_t *p) { uint8_t s = 0; for (int i = 0; i < 15; i++) s 
 Waves waves; volatile uint32_t waved = 0; void onWave() { waves.seen(millis()); waved = waved + 1; }
 void onRing(BLERemoteCharacteristic *, uint8_t *d, size_t n, bool) { if (n != 16 || d[15] != sumOf(d)) return; if (d[0] == 0x02) { if (d[1] == 2) onWave(); return; } P16 p; memcpy(p.b, d, 16); xQueueSend(ears, &p, 0); }
 bool talk(Word w) { static const uint8_t W[5][3] = {{0x03}, {0x10}, {0x69, 1, 1}, {0x69, 1, 3}, {0x6a, 1, 0}}; uint8_t p[16] = {0}; memcpy(p, W[w], 3); p[15] = sumOf(p); return held && rx && rx->writeValue(p, 16, false); }
-bool ask(uint8_t op, const uint8_t *arg, int n) { uint8_t p[16] = {0}; if (op != 0x15 && op != 0x43) return false; p[0] = op; memcpy(p + 1, arg, n); p[15] = sumOf(p); return held && rx && rx->writeValue(p, 16, false); }   // 翻它自己存的，都是读
+bool ask(uint8_t op, const uint8_t *arg, int n) { uint8_t p[16] = {0}; if (op != 0x15 && op != 0x43 && op != 0x37 && op != 0x39) return false; p[0] = op; memcpy(p + 1, arg, n); p[15] = sumOf(p); return held && rx && rx->writeValue(p, 16, false); }   // 翻它自己存的，都是读
 struct Hands : BLEClientCallbacks { void onConnect(BLEClient *) override {} void onDisconnect(BLEClient *) override { held = false; SAY("戒指松手了\n"); } } hands;
 void rest(uint32_t ms) { uint32_t t = millis(); do { for (auto &s : st) s.poll(); delay(15); } while (millis() - t < ms); }   // 等的时候也听着外头
 bool until(uint8_t op, P16 &p, uint32_t ms) { uint32_t t = millis(); while (millis() - t < ms) { while (xQueueReceive(ears, &p, 0)) if (p.b[0] == op) return true; rest(10); } return false; }
@@ -121,7 +121,7 @@ void heart(const String &re) {
   if (v.empty()) return tell("\"re\":\"" + re + "\",\"heart\":null"); String all; for (int x : v) all += (all.length() ? "," : "") + String(x); std::sort(v.begin(), v.end()); int m = (v[(v.size() - 1) / 2] + v[v.size() / 2] + 1) / 2;
   tell("\"re\":\"" + re + "\",\"heart\":{\"bpm\":" + String(m) + ",\"all\":[" + all + "]}");
 }
-void collect(uint8_t op, std::vector<P16> &v) { P16 p; uint32_t wait = 6000; while (v.size() < 60 && until(op, p, wait)) { v.push_back(p); wait = 2000; if (op == 0x15 && (p.b[1] == 255 || (v[0].b[1] == 0 && v.size() >= v[0].b[2]))) break; } }
+void collect(uint8_t op, std::vector<P16> &v) { P16 p; uint32_t wait = 6000; while (v.size() < 60 && until(op, p, wait)) { v.push_back(p); wait = 2000; if (op != 0x43 && (p.b[1] == 255 || (v[0].b[1] == 0 && v.size() >= v[0].b[2]))) break; } }
 void day(const String &re, int back) {   // 它自己存的一天，跟手机那页的 day 一样
   time_t t = time(nullptr) + TZ_HOURS * 3600 - back * 86400; struct tm d; gmtime_r(&t, &d); uint32_t zero = t - t % 86400; char date[11]; strftime(date, sizeof date, "%Y-%m-%d", &d);
   std::vector<P16> v; uint8_t a[4] = {(uint8_t)zero, (uint8_t)(zero >> 8), (uint8_t)(zero >> 16), (uint8_t)(zero >> 24)}; xQueueReset(ears); ask(0x15, a, 4); collect(0x15, v); String h, s; int every = 5, size = 0; bool none = v.empty();
@@ -130,6 +130,17 @@ void day(const String &re, int back) {   // 它自己存的一天，跟手机那
   v.clear(); uint8_t b[5] = {(uint8_t)back, 0x0f, 0, 0x5f, 1}; xQueueReset(ears); ask(0x43, b, 5); collect(0x43, v);
   for (auto &p : v) if (p.b[1] != 255 && p.b[1] != 240) s += (s.length() ? ",[" : "[") + String(p.b[4] * 15) + "," + String(p.b[9] | p.b[10] << 8) + "]";
   tell("\"re\":\"" + re + "\",\"day\":{\"date\":\"" + date + "\",\"heart\":[" + h + "],\"steps\":[" + s + "]}");
+}
+// 压力 0x37、HRV 0x39 的一天：第 1 包 12 个数，往后一包 13 个；没存就是空的
+String slotsOf(uint8_t op, int back) {
+  uint8_t a[4] = {(uint8_t)back, 0, 0, 0}; std::vector<P16> v; xQueueReset(ears); ask(op, a, op == 0x37 ? 1 : 4); collect(op, v); String s; int every = 30, size = 0;
+  for (auto &p : v) { if (p.b[1] == 255) return ""; if (p.b[1] == 0) { size = p.b[2]; if (p.b[3]) every = p.b[3]; } }
+  for (int i = 1; i < size; i++) for (auto &p : v) if (p.b[1] == i) { int from = i == 1 ? 3 : 2, base = i == 1 ? 0 : 12 + 13 * (i - 2); for (int j = from; j < 15; j++) { int m = (base + j - from) * every; if (m < 1440 && p.b[j]) { char c[20]; snprintf(c, sizeof c, "%s[\"%02d:%02d\",%d]", s.length() ? "," : "", m / 60, m % 60, p.b[j]); s += c; } } break; }
+  return s;
+}
+void mood(const String &re, int back) {
+  time_t t = time(nullptr) + TZ_HOURS * 3600 - back * 86400; struct tm d; gmtime_r(&t, &d); char date[11]; strftime(date, sizeof date, "%Y-%m-%d", &d); String a = slotsOf(0x37, back), b = slotsOf(0x39, back);
+  tell("\"re\":\"" + re + "\",\"mood\":{\"date\":\"" + date + "\",\"stress\":[" + a + "],\"hrv\":[" + b + "]}");
 }
 // 睡眠在另一间屋，问的时候才去敲门；只会问这一句，是读。拆开来看是电脑那头的事
 uint8_t big[3000]; volatile size_t bigN = 0; void onBig(BLERemoteCharacteristic *, uint8_t *d, size_t n, bool) { if (bigN + n <= sizeof big) { memcpy(big + bigN, d, n); bigN = bigN + n; } }
@@ -159,7 +170,7 @@ void work(const String &j) { if (WAVE_BUTTON && held) waveOn(false); answer(j); 
 void answer(const String &j) {
   String act = field(j, "do"), re = field(j, "id"); SAY("那头说：%s\n", act.c_str()); if (!held) return tell("\"re\":\"" + re + "\",\"err\":\"小邮差醒着，但没牵着戒指\"");
   if (act == "blink") { int n = field(j, "n").toInt(); n = n < 1 ? 6 : n > 20 ? 20 : n; bool ok = true; for (int i = 0; i < n && ok; i++) { ok = talk(BLINK); rest(3000); } return tell("\"re\":\"" + re + (ok ? "\",\"ok\":true" : "\",\"err\":\"戒指松手了\"")); }
-  if (act == "heart") return heart(re); if (act == "sleep") return slept(re); if (act == "day") { int n = field(j, "n").toInt(); return day(re, n < 0 ? 0 : n > 6 ? 6 : n); } if (act == "batt") { bool c = false; int b = battery(c); return tell("\"re\":\"" + re + "\",\"batt\":" + (b < 0 ? String("null") : "{\"pct\":" + String(b) + ",\"charging\":" + (c ? "true}" : "false}"))); }
+  if (act == "heart") return heart(re); if (act == "sleep") return slept(re); if (act == "mood") { int n = field(j, "n").toInt(); return mood(re, n < 0 ? 0 : n > 6 ? 6 : n); } if (act == "day") { int n = field(j, "n").toInt(); return day(re, n < 0 ? 0 : n > 6 ? 6 : n); } if (act == "batt") { bool c = false; int b = battery(c); return tell("\"re\":\"" + re + "\",\"batt\":" + (b < 0 ? String("null") : "{\"pct\":" + String(b) + ",\"charging\":" + (c ? "true}" : "false}"))); }
   tell("\"re\":\"" + re + "\",\"err\":\"不会这个\"");
 }
 
