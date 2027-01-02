@@ -11,8 +11,8 @@
 #include <algorithm>
 #include <vector>
 #include "words.h"
+#include "secrets.h"   // 要在 waves.h 前头，里头的歇几分钟才算数
 #include "waves.h"
-#include "secrets.h"
 
 static const char *SERV = "6e40fff0-b5a3-f393-e0a9-e50e24dcca9e", *RX_ID = "6e400002-b5a3-f393-e0a9-e50e24dcca9e", *TX_ID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 #define SAY(...) Serial.printf(__VA_ARGS__)
@@ -158,7 +158,7 @@ String pokeId; bool acked = false;
 #define NIGHT_DARK false
 #endif
 bool night() { if (!NIGHT_DARK) return false; int h = (nowMs() / 3600000 + TZ_HOURS + 24) % 24; return h >= 22 || h < 8; }   // 怕晃醒的写 NIGHT_DARK true：夜里信照送，不闪
-void hands_up() { static uint32_t shown = 0; if (shown != waved) { shown = waved; SAY("挥手，第 %lu 下\n", shown); } if (!waves.ready(millis())) return; SAY("想他了，去告诉那头\n");
+void hands_up() { static uint32_t shown = 0; if (shown != waved) { shown = waved; SAY("挥手，第 %lu 下（应过一回歇 %lu 分钟）\n", shown, (unsigned long)(Waves::COOL / 60000)); } if (!waves.ready(millis())) return; SAY("想他了，去告诉那头\n");
   pokeId = newId(); acked = false; for (int i = 0; i < 3 && !acked; i++) { String t = seal("to-mac", "\"poke\":true,\"wave\":true", pokeId); for (auto &s : st) s.say(t); uint32_t at = millis(); while (!acked && millis() - at < 3000) rest(50); }
   SAY(acked ? "那头知道了\n" : "那头没人应\n"); if (acked && !night()) { waveOn(false); talk(BLINK); waveOn(true); } }
 void heard(const String &t) {
