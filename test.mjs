@@ -1,4 +1,4 @@
-import { packet, good, heartOf, battOf, dayDone, dayOf, stepsOf, median, lock, b64 } from './ring.js';
+import { packet, good, heartOf, battOf, dayDone, dayOf, stepsOf, BIG, bigOf, nightsOf, median, lock, b64 } from './ring.js';
 let bad = 0; const ok = (c, m) => { console.log((c ? '  ' : '✗ ') + m); bad += !c; }, hex = p => Buffer.from(p).toString('hex');
 ok(hex(packet('batt')) === '03' + '00'.repeat(14) + '03' && hex(packet('start')) === '690101' + '00'.repeat(12) + '6b', '跟 Mac 那版发出去的一样');
 for (const x of ['reboot', 'constructor', '__proto__']) { let t = 0; try { packet(x); } catch { t = 1; } ok(t, '不会说 ' + x); }
@@ -22,5 +22,9 @@ for (const [w, x] of [['day', 5], ['day', undefined], ['steps', 7], ['steps', -1
 const slot = Array(48).fill(0); slot[0] = 66; slot[8] = 92; slot[9] = 255; slot[32] = 112; const ps = [mk(0x15, 0, 5, 30), mk(0x15, 1, 0, 0, 0, 0, ...slot.slice(0, 9)), ...[2, 3, 4].map(i => mk(0x15, i, ...slot.slice(9 + 13 * (i - 2), 22 + 13 * (i - 2))))];
 ok(JSON.stringify(dayOf(ps)) === '[["00:00",66],["04:00",92],["16:00",112]]', '一天翻出来，时刻对得上，空的和怪数不算'); ok(!dayDone(ps.slice(0, 4)) && dayDone(ps) && dayDone([mk(0x15, 255)]) && dayOf([mk(0x15, 255)]).length === 0, '收齐才算完；没存就是没存');
 ok(JSON.stringify(dayOf(ps.filter((_, i) => i !== 3))) === '[["00:00",66],["04:00",92],["16:00",112]]'.replace(',["16:00",112]', ''), '半路丢一包，后头的时刻不串'); ok(JSON.stringify(stepsOf([mk(0x43, 240, 2), mk(0x43, 0x26, 0x12, 0x29, 64, 0, 2, 9, 9, 9, 8, 1, 0)])) === '[[960,2057]]', '步数和钟头');
+// 睡眠：一晚一条，几天前、多长、几点睡、几点醒，后头两个一对
+const night = (ago, a, z, ...s) => [ago, 4 + s.length * 2, a & 255, a >> 8, z & 255, z >> 8, ...s.flat()], msg = (k, b) => [0xbc, k, b.length & 255, b.length >> 8, 1, 2, ...b], S = [2, ...night(0, 1407, 390, [2, 30], [3, 60], [4, 20], [5, 3], [2, 250]), ...night(1, 30, 420, [2, 100], [9, 10], [3, 50])], U = a => new Uint8Array(a), [n0, n1] = nightsOf(U(S));
+ok(hex(BIG.ask) === 'bc270100ff00ff', '问睡眠的那句，跟 Mac 那版一样'); ok(hex(bigOf(U([0, 1, ...msg(0x25, [9, 9]), ...msg(0x27, S)]))) === hex(U(S)) && [3, 6, 20, S.length + 5].every(i => bigOf(U(msg(0x27, S).slice(0, i))) === null), '前头夹着别的也挑得出来；没收全就说没收全');
+ok(n0.ago === 0 && n0.eve && n0.from === '23:27' && n0.to === '06:30' && JSON.stringify(n0.seg.slice(0, 4)) === '[["23:27","浅睡",30],["23:57","深睡",60],["00:57","做梦",20],["01:17","醒着",3]]', '一段接一段，过零点不乱'); ok(n1.from === '00:30' && !n1.eve && JSON.stringify(n1.seg[1]) === '["02:20","深睡",50]', '零点后睡的不算头天晚上；不认得的那段跳过，时刻照走'); ok(!nightsOf(U([0])).length && !nightsOf(U(S.slice(0, 9))).length, '没有睡眠就是空的');
 const M = await import('./ridge.mjs'), pic = M.draw('t', dayOf(ps).concat([['16:30', 80], ['17:00', 70]]), [['t', 960, 600]], { press: ['16:17'] }, 1025), cnt = k => pic.split(k).length - 1; ok(cnt('class="ridge"') === 3 && cnt('class="bridge"') === 2 && cnt('class="lamp"') === 1 && cnt('class="fog"') === 1 && !/NaN|undefined/.test(pic), '画得成山：断处有桥，按过的那下有灯笼，没到的地方有雾');
 console.log(bad ? '有坏的 ' + bad : '全过'); process.exit(bad ? 1 : 0);

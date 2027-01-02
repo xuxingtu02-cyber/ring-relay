@@ -20,6 +20,20 @@ export function dayOf(ps) {   // 一天的心跳：[['08:30', 82], ...]；没存
   return v.map((x, i) => [i * every, x]).filter(([m, x]) => m < 1440 && x >= 30 && x <= 220).map(([m, x]) => [hm(m), x]);
 }
 export const stepsOf = ps => ps.filter(p => good(p) && p[0] === 0x43 && p[1] !== 255 && p[1] !== 240).map(p => [p[4] * 15, p[9] | p[10] << 8]);   // [[第几分钟, 步数], ...]
+// 睡眠走另一条道，只会问这一句，是读
+export const BIG = { serv: 'de5bf728-d711-4e47-af26-65e3012a5dc7', rx: 'de5bf72a-d711-4e47-af26-65e3012a5dc7', tx: 'de5bf729-d711-4e47-af26-65e3012a5dc7', ask: new Uint8Array([0xbc, 0x27, 1, 0, 0xff, 0, 0xff]) };
+export function bigOf(b) {   // 一段段攒起来的字节 → 睡眠那本的内容；还没收全是 null
+  for (let at = 0; b.length - at >= 6;) { if (b[at] !== 0xbc) { at++; continue; } const n = b[at + 2] | b[at + 3] << 8; if (b.length - at < 6 + n) return null; if (b[at + 1] === 0x27) return b.slice(at + 6, at + 6 + n); at += 6 + n; }
+  return null;
+}
+const STAGE = { 2: '浅睡', 3: '深睡', 4: '做梦', 5: '醒着' };
+export function nightsOf(b) {   // → [{ ago: 几天前醒的, from: '23:27', to: '06:30', eve: 是不是头一天晚上就睡了, seg: [['23:27', '浅睡', 30], ...] }]
+  const out = []; for (let at = 1; at + 2 < b.length;) {
+    const ago = b[at], n = b[at + 1], d = b.slice(at + 2, at + 2 + n); at += 2 + n; if (n < 4 || d.length < n) break;
+    const a = d[0] | d[1] << 8, z = d[2] | d[3] << 8, seg = []; let t = a; for (let i = 4; i + 1 < n; i += 2) { if (d[i + 1] && STAGE[d[i]]) seg.push([hm(t % 1440), STAGE[d[i]], d[i + 1]]); t += d[i + 1]; }
+    if (seg.length) out.push({ ago, from: hm(a % 1440), to: hm(z % 1440), eve: z < a, seg });
+  } return out;
+}
 export const median = v => { const s = [...v].sort((a, b) => a - b), n = s.length; return Math.round((s[(n - 1) >> 1] + s[n >> 1]) / 2); };
 
 const te = new TextEncoder(), td = new TextDecoder();

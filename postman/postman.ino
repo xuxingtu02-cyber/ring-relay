@@ -131,6 +131,15 @@ void day(const String &re, int back) {   // 它自己存的一天，跟手机那
   for (auto &p : v) if (p.b[1] != 255 && p.b[1] != 240) s += (s.length() ? ",[" : "[") + String(p.b[4] * 15) + "," + String(p.b[9] | p.b[10] << 8) + "]";
   tell("\"re\":\"" + re + "\",\"day\":{\"date\":\"" + date + "\",\"heart\":[" + h + "],\"steps\":[" + s + "]}");
 }
+// 睡眠在另一间屋，问的时候才去敲门；只会问这一句，是读。拆开来看是电脑那头的事
+uint8_t big[3000]; volatile size_t bigN = 0; void onBig(BLERemoteCharacteristic *, uint8_t *d, size_t n, bool) { if (bigN + n <= sizeof big) { memcpy(big + bigN, d, n); bigN = bigN + n; } }
+void slept(const String &re) {
+  static uint8_t Q[7] = {0xbc, 0x27, 1, 0, 0xff, 0, 0xff}; BLERemoteService *s = cl->getService("de5bf728-d711-4e47-af26-65e3012a5dc7");
+  BLERemoteCharacteristic *r = s ? s->getCharacteristic("de5bf72a-d711-4e47-af26-65e3012a5dc7") : nullptr, *t = s ? s->getCharacteristic("de5bf729-d711-4e47-af26-65e3012a5dc7") : nullptr; if (!r || !t) return tell("\"re\":\"" + re + "\",\"err\":\"这枚戒指没有睡眠那本\"");
+  bigN = 0; t->registerForNotify(onBig); r->writeValue(Q, 7, false); size_t at = 0, len = 0; bool got = false;
+  for (uint32_t from = millis(); held && !got && millis() - from < 12000;) { rest(30); at = 0; while (bigN >= at + 6) { if (big[at] != 0xbc) { at++; continue; } len = big[at + 2] | big[at + 3] << 8; if (bigN < at + 6 + len) break; if (big[at + 1] == 0x27) { got = true; break; } at += 6 + len; } }
+  t->registerForNotify(nullptr); SAY("睡眠 收到 %u 个字节，%s\n", (unsigned)bigN, got ? "齐了" : "没齐"); tell("\"re\":\"" + re + (got ? "\",\"sleep\":\"" + b64(big + at + 6, len) + "\"" : String("\",\"err\":\"睡眠没问着\"")));
+}
 // 挥手当「想他了」：挥一阵，顿一下，再挥一阵，停住。怎么数在 waves.h
 void waveOn(bool on) { auto w = [](uint8_t v) { uint8_t p[16] = {0x02, v}; p[15] = sumOf(p); if (held && rx) rx->writeValue(p, 16, false); }; if (on) { w(4); rest(300); w(5); } else w(6); }
 String pokeId; bool acked = false;
@@ -150,7 +159,7 @@ void work(const String &j) { if (WAVE_BUTTON && held) waveOn(false); answer(j); 
 void answer(const String &j) {
   String act = field(j, "do"), re = field(j, "id"); SAY("那头说：%s\n", act.c_str()); if (!held) return tell("\"re\":\"" + re + "\",\"err\":\"小邮差醒着，但没牵着戒指\"");
   if (act == "blink") { int n = field(j, "n").toInt(); n = n < 1 ? 6 : n > 20 ? 20 : n; bool ok = true; for (int i = 0; i < n && ok; i++) { ok = talk(BLINK); rest(3000); } return tell("\"re\":\"" + re + (ok ? "\",\"ok\":true" : "\",\"err\":\"戒指松手了\"")); }
-  if (act == "heart") return heart(re); if (act == "day") { int n = field(j, "n").toInt(); return day(re, n < 0 ? 0 : n > 6 ? 6 : n); } if (act == "batt") { bool c = false; int b = battery(c); return tell("\"re\":\"" + re + "\",\"batt\":" + (b < 0 ? String("null") : "{\"pct\":" + String(b) + ",\"charging\":" + (c ? "true}" : "false}"))); }
+  if (act == "heart") return heart(re); if (act == "sleep") return slept(re); if (act == "day") { int n = field(j, "n").toInt(); return day(re, n < 0 ? 0 : n > 6 ? 6 : n); } if (act == "batt") { bool c = false; int b = battery(c); return tell("\"re\":\"" + re + "\",\"batt\":" + (b < 0 ? String("null") : "{\"pct\":" + String(b) + ",\"charging\":" + (c ? "true}" : "false}"))); }
   tell("\"re\":\"" + re + "\",\"err\":\"不会这个\"");
 }
 
