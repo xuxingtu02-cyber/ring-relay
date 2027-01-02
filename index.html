@@ -77,7 +77,7 @@ $('f').onclick = () => one(async () => { say('看手'); await blink(3); say('闪
 const q = new URLSearchParams(location.hash.slice(1)), k = q.get('k') || localStorage.getItem('k');
 if (q.get('n')) localStorage.setItem('n', q.get('n').slice(0, 12)); const W = localStorage.getItem('n') || '他'; $('m').textContent = '想' + W + '了';   // 链接里带了名字就叫名字
 if (!k) $('r').textContent = '只在这台手机上，没往外传';
-else if (!navigator.bluetooth) { $('r').innerHTML = ''; say('这个浏览器牵不了戒指，去 Bluefy 里打开'); const u = location.origin + location.pathname + '#k=' + k + (W === '他' ? '' : '&n=' + encodeURIComponent(W)), a = document.createElement('a'), b = document.createElement('button'); a.textContent = '用 Bluefy 打开'; a.className = 'go'; a.href = 'bluefy://open?url=' + encodeURIComponent(u); b.textContent = '不行就复制链接，去 Bluefy 粘贴'; b.onclick = async () => { await navigator.clipboard.writeText(u); b.textContent = '复制好了'; }; $('r').append(a, b); }
+else if (!navigator.bluetooth) { for (const i of ['c', 'l', 'f', 'a']) $(i).hidden = true; $('r').innerHTML = ''; say('这个浏览器牵不了戒指，去 Bluefy 里打开'); const u = location.origin + location.pathname + '#k=' + k + (W === '他' ? '' : '&n=' + encodeURIComponent(W)), a = document.createElement('a'), b = document.createElement('button'); a.textContent = '用 Bluefy 打开'; a.className = 'go'; a.href = 'bluefy://open?url=' + encodeURIComponent(u); b.textContent = '不行就复制链接，去 Bluefy 粘贴'; b.onclick = async () => { await navigator.clipboard.writeText(u); b.textContent = '复制好了'; }; $('r').append(a, b); }
 else lock(k).then(L => {
   localStorage.setItem('k', k); if (location.hash) history.replaceState(null, '', location.pathname); $('m').hidden = false;
   const acks = new Map(), tell = async o => P.send(L.toMac, await L.seal('to-mac', o));
